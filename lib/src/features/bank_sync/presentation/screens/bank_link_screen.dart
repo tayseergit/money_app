@@ -56,7 +56,11 @@ class _BankLinkScreenState extends State<BankLinkScreen> with BankImportFlow {
   }
 
   Future<void> _openShortcuts() async {
-    final result = await UrlLauncherService.instance.launch('shortcuts://');
+    final launcher = UrlLauncherService.instance;
+    var result = await launcher.launch(AppConfig.shortcutsAutomationUrl);
+    if (result.isLeft()) {
+      result = await launcher.launch(AppConfig.shortcutsAppUrl);
+    }
     if (!mounted) return;
     result.fold(
       (_) => showToast(

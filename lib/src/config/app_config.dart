@@ -17,6 +17,30 @@ class AppConfig {
   /// live; transactions, budgets and the rest flip once they are wired.
   static const bool useMockData = true;
 
+  /// iCloud link (`https://www.icloud.com/shortcuts/…`) of the ready-made
+  /// bank-message shortcut. From iOS 27 a shortcut carries its own Message
+  /// trigger, so the published copy ships with the trigger and the
+  /// Message / Sender bindings already wired: the user adds it, switches
+  /// Automation on and allows it once. Empty until the shortcut is
+  /// published — setup then always shows the by-hand automation steps.
+  static const String bankShortcutUrl =
+      'https://www.icloud.com/shortcuts/7c95e70bc697421c937fdb71ae0c9513';
+
+  /// Exact name of the shortcut behind [bankShortcutUrl].
+  /// `shortcuts://open-shortcut` finds it by name, so update both together
+  /// when re-publishing.
+  static const String bankShortcutName = 'Money App Original';
+
+  /// Opens Shortcuts on its Automation tab. Undocumented (Apple only
+  /// documents `shortcuts://`, which reopens the app wherever it was last —
+  /// often "All Shortcuts", where the setup steps can't be followed), so
+  /// callers fall back to [shortcutsAppUrl] when it fails.
+  static const String shortcutsAutomationUrl = 'shortcuts://automations';
+  static const String shortcutsAppUrl = 'shortcuts://';
+
+  /// First iOS whose shared shortcuts keep their automation trigger.
+  static const int bankShortcutMinIos = 27;
+
   static String get baseUrl => _getBaseUrl();
 
   static Future<void> init() async {

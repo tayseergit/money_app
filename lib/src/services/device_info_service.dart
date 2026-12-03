@@ -9,6 +9,15 @@ class DeviceInfoService {
 
   final DeviceInfoPlugin _deviceInfo = DeviceInfoPlugin();
 
+  /// The iOS major version (`27` for 27.1), or `0` on any other platform.
+  FutureEither<int> iosMajorVersion() async {
+    return runTask(() async {
+      if (!Platform.isIOS) return 0;
+      final info = await _deviceInfo.iosInfo;
+      return int.tryParse(info.systemVersion.split('.').first) ?? 0;
+    });
+  }
+
   /// Retrieve full device information as a Map.
   FutureEither<Map<String, dynamic>> getFullDeviceInfo() async {
     return runTask(() async {

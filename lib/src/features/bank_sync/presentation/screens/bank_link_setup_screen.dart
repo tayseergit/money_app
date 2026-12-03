@@ -51,6 +51,12 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
   /// cubit's action stream.
   _Phase _phase = _Phase.idle;
 
+  /// iOS 27+ with a published shortcut: install the ready-made shortcut
+  /// instead of building the automation by hand. [_manualShortcut] is the
+  /// way back when the install doesn't work out.
+  bool _quickShortcut = false;
+  bool _manualShortcut = false;
+
   bool get _busy => _phase != _Phase.idle;
 
   @override
@@ -64,6 +70,17 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
     _mode = link.mode;
     if (cubit.state.banks.isEmpty) cubit.load();
     if (_method == BankLinkMethod.sms) _checkSmsPermission();
+    if (_method == BankLinkMethod.shortcuts) _checkQuickShortcut();
+  }
+
+  Future<void> _checkQuickShortcut() async {
+    if (AppConfig.bankShortcutUrl.isEmpty) return;
+    final result = await DeviceInfoService.instance.iosMajorVersion();
+    if (!mounted) return;
+    final major = result.fold((_) => 0, (v) => v);
+    if (major >= AppConfig.bankShortcutMinIos) {
+      setState(() => _quickShortcut = true);
+    }
   }
 
   Future<void> _checkSmsPermission() async {
@@ -110,6 +127,9 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
   void _back() {
     if (_isFirstOrDone) {
       _close();
+    } else if (_step == 1 && _quickShortcut && _manualShortcut) {
+      // The by-hand steps were a detour from the ready-made shortcut.
+      setState(() => _manualShortcut = false);
     } else {
       setState(() => _step--);
     }
@@ -128,16 +148,41 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
         if (!_bankIds.remove(id)) _bankIds.add(id);
       });
 
-  Future<void> _openShortcuts() async {
-    final result = await UrlLauncherService.instance.launch('shortcuts://');
-    if (!mounted) return;
-    result.fold(
-      (_) => showToast(
-        context,
-        message: 'bank_sync.shortcuts_unavailable'.tr(),
-        status: 'info',
-      ),
-      (_) {},
+  Future<void> _openShortcuts() => _launchFirst([
+        AppConfig.shortcutsAutomationUrl,
+        AppConfig.shortcutsAppUrl,
+      ]);
+
+  Future<void> _addShortcut() => _launchFirst([AppConfig.bankShortcutUrl]);
+
+  /// iOS 27: the Automation switch lives in the added shortcut itself.
+  /// Opening it by name is documented; the Automation tab and the bare app
+  /// are the fallbacks (step 2's text covers finding it by hand).
+  Future<void> _openAddedShortcut() {
+    final name = Uri.encodeComponent(AppConfig.bankShortcutName);
+    return _launchFirst([
+      'shortcuts://open-shortcut?name=$name',
+      AppConfig.shortcutsAutomationUrl,
+      AppConfig.shortcutsAppUrl,
+    ]);
+  }
+
+  /// Opens the first URL that launches; toasts when none does.
+  Future<void> _launchFirst(List<String> urls) async {
+    final launcher = UrlLauncherService.instance;
+    var opened = false;
+    for (final url in urls) {
+      final result = await launcher.launch(url);
+      if (result.isRight()) {
+        opened = true;
+        break;
+      }
+    }
+    if (!mounted || opened) return;
+    showToast(
+      context,
+      message: 'bank_sync.shortcuts_unavailable'.tr(),
+      status: 'info',
     );
   }
 
@@ -323,6 +368,7 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
   /// Intent keeps only the linked banks. Message and Sender are bound by
   /// hand to Shortcut Input — Shortcuts offers no way to pre-wire either.
   Widget _shortcutStep(BankSyncState state) {
+    if (_quickShortcut && !_manualShortcut) return _quickShortcutStep();
     return _StepScroll(
       title: 'bank_sync.shortcut_title'.tr(),
       subtitle: 'bank_sync.shortcut_subtitle'.tr(),
@@ -357,6 +403,78 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
           isFullWidth: true,
           prefixIcon: Icon(Icons.open_in_new_rounded, size: 16.sp),
           onPressed: _openShortcuts,
+        ),
+        SizedBox(height: 12.h),
+        const _UnknownSendersNote(),
+      ],
+    );
+  }
+
+  /// iOS 27+: the published shortcut already holds the Message trigger
+  /// ("contains" a single space, Run Immediately) and the Message / Sender
+  /// bindings. Shared shortcuts arrive with their trigger switched off, and
+  /// the first run asks once before handing data to the app.
+  Widget _quickShortcutStep() {
+    return _StepScroll(
+      title: 'bank_sync.shortcut_quick_title'.tr(),
+      subtitle: 'bank_sync.shortcut_quick_subtitle'.tr(),
+      children: [
+        AppSoftCard(
+          padding: EdgeInsets.all(16.r),
+          child: Column(
+            children: [
+              InstructionStep(
+                number: 1,
+                title: 'bank_sync.shortcut_quick_1_title'.tr(),
+                description: 'bank_sync.shortcut_quick_1_desc'.tr(),
+              ),
+              InstructionStep(
+                number: 2,
+                title: 'bank_sync.shortcut_quick_2_title'.tr(),
+                description: 'bank_sync.shortcut_quick_2_desc'.tr(
+                  namedArgs: {'name': AppConfig.bankShortcutName.trim()},
+                ),
+              ),
+              InstructionStep(
+                number: 3,
+                title: 'bank_sync.shortcut_quick_3_title'.tr(),
+                description: 'bank_sync.shortcut_quick_3_desc'.tr(),
+                isLast: true,
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: 14.h),
+        AppButton(
+          label: 'bank_sync.add_shortcut'.tr(),
+          variant: ButtonVariant.outline,
+          isFullWidth: true,
+          prefixIcon: Icon(Icons.add_rounded, size: 16.sp),
+          onPressed: _addShortcut,
+        ),
+        SizedBox(height: 10.h),
+        AppButton(
+          label: 'bank_sync.open_added_shortcut'.tr(),
+          variant: ButtonVariant.outline,
+          isFullWidth: true,
+          prefixIcon: Icon(Icons.open_in_new_rounded, size: 16.sp),
+          onPressed: _openAddedShortcut,
+        ),
+        SizedBox(height: 12.h),
+        const _UnknownSendersNote(),
+        SizedBox(height: 4.h),
+        Center(
+          child: TextButton(
+            onPressed: () => setState(() => _manualShortcut = true),
+            child: Text(
+              'bank_sync.shortcut_manual'.tr(),
+              style: context.textTheme.labelMedium?.copyWith(
+                color: context.colors.primary,
+                fontWeight: FontWeight.bold,
+                fontSize: 12.5.sp,
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -428,7 +546,9 @@ class _BankLinkSetupScreenState extends State<BankLinkSetupScreen> {
       case 1:
         if (_method == BankLinkMethod.shortcuts) {
           return AppGradientButton(
-            label: 'bank_sync.shortcut_done'.tr(),
+            label: _quickShortcut && !_manualShortcut
+                ? 'bank_sync.shortcut_quick_done'.tr()
+                : 'bank_sync.shortcut_done'.tr(),
             onPressed: _next,
           );
         }
@@ -613,6 +733,22 @@ class _StepScroll extends StatelessWidget {
           ...children,
         ],
       ),
+    );
+  }
+}
+
+/// With "Screen Unknown Senders" on, iPhone can skip Message automations for
+/// business senders (every bank), so the automation never fires.
+class _UnknownSendersNote extends StatelessWidget {
+  const _UnknownSendersNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return NoteBanner(
+      icon: Icons.info_outline_rounded,
+      tone: NoteTone.warning,
+      title: 'bank_sync.unknown_senders_title'.tr(),
+      text: 'bank_sync.unknown_senders_desc'.tr(),
     );
   }
 }
